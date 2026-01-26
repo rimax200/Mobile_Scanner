@@ -11,6 +11,7 @@ import {
     LayoutChangeEvent,
     Pressable,
     TouchableWithoutFeedback,
+    TextInput,
 } from 'react-native';
 import { useFonts, TiroDevanagariSanskrit_400Regular } from '@expo-google-fonts/tiro-devanagari-sanskrit';
 import { Shadow } from 'react-native-shadow-2';
@@ -209,34 +210,32 @@ const BookReaderScreen: React.FC<BookReaderScreenProps> = ({ navigation, route }
 
     const renderPage = ({ item }: { item: Page }) => (
         <View style={styles.pageContainer}>
-            <TouchableWithoutFeedback onPress={handleScreenTap}>
-                <View style={StyleSheet.absoluteFill} />
-            </TouchableWithoutFeedback>
-
-            <View style={styles.pageContent} pointerEvents="box-none">
-                {/* Header */}
-                <Text style={styles.header} onPress={handleScreenTap} suppressHighlighting>{bookTitle}</Text>
-
-                {/* Body Content */}
-                <View style={{ flex: 1 }} pointerEvents="box-none">
-                    <Text
-                        style={styles.bodyText}
-                        selectable={true}
-                        selectionColor="#8A8A8E4D"
-                        onLongPress={() => {
-                            if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
-                            if (!navVisible) {
-                                setNavVisible(true);
-                                Animated.timing(navOpacity, { toValue: 1, duration: 200, useNativeDriver: true }).start();
-                            }
-                        }}
-                    >
-                        {item.content}
+            <View style={styles.pageContent}>
+                {/* Header - tappable for menu toggle */}
+                <Pressable onPress={handleScreenTap}>
+                    <Text style={styles.header} suppressHighlighting>
+                        {bookTitle}
                     </Text>
-                </View>
+                </Pressable>
 
-                {/* Footer */}
-                <Text style={styles.footer} onPress={handleScreenTap} suppressHighlighting>{item.pageNumber}</Text>
+                {/* Body Content - Using TextInput for native selection handles */}
+                <TextInput
+                    style={styles.bodyText}
+                    value={item.content}
+                    multiline={true}
+                    editable={false}
+                    scrollEnabled={false}
+                    selectionColor="#8A8A8E4D"
+                    allowFontScaling={false}
+                    textAlignVertical="top"
+                />
+
+                {/* Footer - tappable for menu toggle */}
+                <Pressable onPress={handleScreenTap}>
+                    <Text style={styles.footer} suppressHighlighting>
+                        {item.pageNumber}
+                    </Text>
+                </Pressable>
             </View>
         </View>
     );
