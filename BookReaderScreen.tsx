@@ -18,6 +18,7 @@ import { Shadow } from 'react-native-shadow-2';
 import Svg, { Path } from 'react-native-svg';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import * as Haptics from 'expo-haptics';
+import { GestureHandlerRootView, TapGestureHandler, State } from 'react-native-gesture-handler';
 
 // Mock book content - realistic academic text
 const MOCK_BOOK_CONTENT = `The ledger didn't care for excuses. It sat on the mahogany desk, a cold record of every winter frost and every summer glut. Elias traced the ink of the fifth year—1,156. The number looked heavy, etched deeper into the parchment than the meager 694 that had nearly broken them at the start.
@@ -218,17 +219,29 @@ const BookReaderScreen: React.FC<BookReaderScreenProps> = ({ navigation, route }
                     </Text>
                 </Pressable>
 
-                {/* Body Content - Using TextInput for native selection handles */}
-                <TextInput
-                    style={styles.bodyText}
-                    value={item.content}
-                    multiline={true}
-                    editable={false}
-                    scrollEnabled={false}
-                    selectionColor="#8A8A8E4D"
-                    allowFontScaling={false}
-                    textAlignVertical="top"
-                />
+                {/* Body Content - Gesture simultaneity for tap and selection */}
+                <TapGestureHandler
+                    onHandlerStateChange={({ nativeEvent }) => {
+                        if (nativeEvent.state === State.ACTIVE) {
+                            handleScreenTap();
+                        }
+                    }}
+                    maxDurationMs={250}
+                    shouldCancelWhenOutside={true}
+                >
+                    <View style={{ flex: 1 }} pointerEvents="box-none">
+                        <TextInput
+                            style={styles.bodyText}
+                            value={item.content}
+                            multiline={true}
+                            editable={false}
+                            scrollEnabled={false}
+                            selectionColor="#8A8A8E4D"
+                            allowFontScaling={false}
+                            textAlignVertical="top"
+                        />
+                    </View>
+                </TapGestureHandler>
 
                 {/* Footer - tappable for menu toggle */}
                 <Pressable onPress={handleScreenTap}>
@@ -241,7 +254,7 @@ const BookReaderScreen: React.FC<BookReaderScreenProps> = ({ navigation, route }
     );
 
     return (
-        <View style={styles.container}>
+        <GestureHandlerRootView style={styles.container}>
             <FlatList
                 ref={flatListRef}
                 data={pages}
@@ -285,7 +298,7 @@ const BookReaderScreen: React.FC<BookReaderScreenProps> = ({ navigation, route }
                     </Shadow>
                 </Animated.View>
             )}
-        </View>
+        </GestureHandlerRootView>
     );
 };
 
