@@ -9,15 +9,15 @@ import {
     Dimensions,
     ImageBackground,
 } from 'react-native';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { RootStackParamList } from './App';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Circle, Defs, LinearGradient as SvgLinearGradient, Stop, Path } from 'react-native-svg';
 import MaskedView from '@react-native-masked-view/masked-view';
 import { Shadow } from 'react-native-shadow-2';
-import { BlurView } from 'expo-blur';
 
 // --- FADE CUSTOMIZATION ---
 const FADE_HEIGHT = 100;        // Total height of the fade container
-const FADE_BLUR_INTENSITY = 10;  // How strong the blur/glass effect is
 const BACKGROUND_COLOR = '#F2F2F2'; // Should match app background
 // --------------------------
 
@@ -90,7 +90,11 @@ const PlusIcon = ({ size = 31, color = "#1971EF" }: { size?: number; color?: str
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
-const HomeScreen: React.FC = () => {
+type HomeScreenProps = {
+    navigation: NativeStackNavigationProp<RootStackParamList, 'Home'>;
+};
+
+const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
     return (
         <View style={styles.container}>
             <ScrollView
@@ -220,9 +224,18 @@ const HomeScreen: React.FC = () => {
                         showsHorizontalScrollIndicator={false}
                         contentContainerStyle={styles.booksScroll}
                     >
-                        <BookItem title="Computational Principles of Mobile Robotics" />
-                        <BookItem title="Fundamentals of Engineering Economics" />
-                        <BookItem title="Fundamentals of Engineering Economics" />
+                        <BookItem
+                            title="Computational Principles of Mobile Robotics"
+                            onPress={() => navigation.navigate('BookReader', { bookTitle: 'Computational Principles of Mobile Robotics' })}
+                        />
+                        <BookItem
+                            title="Fundamentals of Engineering Economics"
+                            onPress={() => navigation.navigate('BookReader', { bookTitle: 'Fundamentals of Engineering Economics' })}
+                        />
+                        <BookItem
+                            title="Fundamentals of Engineering Economics"
+                            onPress={() => navigation.navigate('BookReader', { bookTitle: 'Fundamentals of Engineering Economics' })}
+                        />
                     </ScrollView>
                 </View>
 
@@ -230,9 +243,8 @@ const HomeScreen: React.FC = () => {
                 <View style={{ height: 200 }} />
             </ScrollView>
 
-            {/* ChatGPT Style Glass Fade */}
+            {/* ChatGPT Style Fade */}
             <View style={styles.bottomFadeContainer} pointerEvents="none">
-                <BlurView intensity={FADE_BLUR_INTENSITY} style={StyleSheet.absoluteFill} />
                 <LinearGradient
                     colors={[`${BACKGROUND_COLOR}00`, BACKGROUND_COLOR]}
                     style={StyleSheet.absoluteFill}
@@ -341,9 +353,9 @@ const StreakBadge: React.FC<{ days: number }> = ({ days }) => {
 };
 
 // Book Item Component
-const BookItem: React.FC<{ title: string }> = ({ title }) => {
+const BookItem: React.FC<{ title: string; onPress: () => void }> = ({ title, onPress }) => {
     return (
-        <View style={styles.bookItem}>
+        <TouchableOpacity style={styles.bookItem} onPress={onPress} activeOpacity={0.7}>
             <Shadow
                 distance={8}
                 startColor={'rgba(0, 0, 0, 0.08)'}
@@ -358,7 +370,7 @@ const BookItem: React.FC<{ title: string }> = ({ title }) => {
             <Text style={styles.bookTitle} numberOfLines={2}>
                 {title}
             </Text>
-        </View>
+        </TouchableOpacity>
     );
 };
 
