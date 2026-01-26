@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import {
     View,
     Text,
@@ -8,6 +8,8 @@ import {
     StyleSheet,
     Dimensions,
     ImageBackground,
+    ActivityIndicator,
+    Alert,
 } from 'react-native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from './App';
@@ -15,10 +17,17 @@ import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Circle, Defs, LinearGradient as SvgLinearGradient, Stop, Path } from 'react-native-svg';
 import MaskedView from '@react-native-masked-view/masked-view';
 import { Shadow } from 'react-native-shadow-2';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import DocumentPicker from 'react-native-document-picker';
+import PdfThumbnail from 'react-native-pdf-thumbnail';
+import uuid from 'react-native-uuid';
+import * as FileSystem from 'expo-file-system/legacy';
+import { Book, SAMPLE_BOOK } from './types';
 
 // --- FADE CUSTOMIZATION ---
 const FADE_HEIGHT = 100;        // Total height of the fade container
 const BACKGROUND_COLOR = '#F2F2F2'; // Should match app background
+const LIBRARY_STORAGE_KEY = '@scanner_app_library';
 // --------------------------
 
 // Custom Icon Components
@@ -95,6 +104,95 @@ type HomeScreenProps = {
 };
 
 const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
+    const [library, setLibrary] = useState<Book[]>([]);
+    const [isLoading, setIsLoading] = useState(true);
+    const [isProcessing, setIsProcessing] = useState(false);
+
+    // Load library from AsyncStorage on mount
+    useEffect(() => {
+        loadLibrary();
+    }, []);
+
+    const loadLibrary = async () => {
+        try {
+            const stored = await AsyncStorage.getItem(LIBRARY_STORAGE_KEY);
+            if (stored) {
+                const parsedLibrary: Book[] = JSON.parse(stored);
+                setLibrary(parsedLibrary);
+            } else {
+                // First launch - initialize with sample book
+                const initialLibrary = [SAMPLE_BOOK];
+                await AsyncStorage.setItem(LIBRARY_STORAGE_KEY, JSON.stringify(initialLibrary));
+                setLibrary(initialLibrary);
+            }
+        } catch (error) {
+            console.error('Error loading library:', error);
+            setLibrary([SAMPLE_BOOK]);
+        } finally {
+            setIsLoading(false);
+        }
+    };
+
+    const saveLibrary = async (newLibrary: Book[]) => {
+        try {
+            await AsyncStorage.setItem(LIBRARY_STORAGE_KEY, JSON.stringify(newLibrary));
+            setLibrary(newLibrary);
+        } catch (error) {
+            console.error('Error saving library:', error);
+            Alert.alert('Error', 'Failed to save book to library');
+        }
+    };
+
+    const handleAddBook = async () => {
+        try {
+            setIsProcessing(true);
+
+            // Pick PDF file
+            const result = await DocumentPicker.pickSingle({
+                type: [DocumentPicker.types.pdf],
+            });
+
+            if (!result || !result.uri) {
+                setIsProcessing(false);
+                return;
+            }
+
+            // Generate thumbnail from first page
+            const thumbnail = await PdfThumbnail.generate(result.uri, 0);
+
+            // Copy thumbnail to persistent directory
+            const thumbnailFileName = `${uuid.v4()}.jpg`;
+            const thumbnailPath = `${FileSystem.documentDirectory}/${thumbnailFileName}`;
+            await FileSystem.copyAsync({
+                from: thumbnail.uri,
+                to: thumbnailPath,
+            });
+
+            // Extract title from filename
+            const fileName = result.name || 'Untitled Book';
+            const title = fileName.replace('.pdf', '');
+
+            // Create new book entry
+            const newBook: Book = {
+                id: uuid.v4() as string,
+                title,
+                coverUri: thumbnailPath,
+                pdfUri: result.uri,
+            };
+
+            // Add to library
+            const updatedLibrary = [...library, newBook];
+            await saveLibrary(updatedLibrary);
+
+            setIsProcessing(false);
+        } catch (error) {
+            setIsProcessing(false);
+            if (!DocumentPicker.isCancel(error)) {
+                console.error('Error adding book:', error);
+                Alert.alert('Error', 'Failed to add book. Please try again.');
+            }
+        }
+    };
     return (
         <View style={styles.container}>
             <ScrollView
@@ -224,18 +322,21 @@ const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
                         showsHorizontalScrollIndicator={false}
                         contentContainerStyle={styles.booksScroll}
                     >
-                        <BookItem
-                            title="Computational Principles of Mobile Robotics"
-                            onPress={() => navigation.navigate('BookReader', { bookTitle: 'Computational Principles of Mobile Robotics' })}
-                        />
-                        <BookItem
-                            title="Fundamentals of Engineering Economics"
-                            onPress={() => navigation.navigate('BookReader', { bookTitle: 'Fundamentals of Engineering Economics' })}
-                        />
-                        <BookItem
-                            title="Fundamentals of Engineering Economics"
-                            onPress={() => navigation.navigate('BookReader', { bookTitle: 'Fundamentals of Engineering Economics' })}
-                        />
+                        {isLoading ? (
+                            <ActivityIndicator size="large" color="#1971EF" style={{ marginLeft: 20 }} />
+                        ) : (
+                            library.map((book) => (
+                                <BookItem
+                                    key={book.id}
+                                    book={book}
+                                    onPress={() => navigation.navigate('BookReader', {
+                                        bookId: book.id,
+                                        bookTitle: book.title,
+                                        pdfUri: book.pdfUri
+                                    })}
+                                />
+                            ))
+                        )}
                     </ScrollView>
                 </View>
 
@@ -262,8 +363,14 @@ const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
                     style={styles.fab}
                     activeOpacity={0.8}
                     hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                    onPress={handleAddBook}
+                    disabled={isProcessing}
                 >
-                    <PlusIcon size={31} />
+                    {isProcessing ? (
+                        <ActivityIndicator size="small" color="#1971EF" />
+                    ) : (
+                        <PlusIcon size={31} />
+                    )}
                 </TouchableOpacity>
             </Shadow>
 
@@ -353,7 +460,11 @@ const StreakBadge: React.FC<{ days: number }> = ({ days }) => {
 };
 
 // Book Item Component
-const BookItem: React.FC<{ title: string; onPress: () => void }> = ({ title, onPress }) => {
+const BookItem: React.FC<{ book: Book; onPress: () => void }> = ({ book, onPress }) => {
+    const coverSource = book.id === 'sample-001'
+        ? book.coverUri as any  // This is require('./Assets/Book Cover.png')
+        : { uri: book.coverUri };  // This is a file path
+
     return (
         <TouchableOpacity style={styles.bookItem} onPress={onPress} activeOpacity={0.7}>
             <Shadow
@@ -362,13 +473,13 @@ const BookItem: React.FC<{ title: string; onPress: () => void }> = ({ title, onP
                 offset={[0, 3]}
             >
                 <Image
-                    source={require('./Assets/Book Cover.png')}
+                    source={coverSource}
                     style={styles.bookCover}
                     resizeMode="cover"
                 />
             </Shadow>
             <Text style={styles.bookTitle} numberOfLines={2}>
-                {title}
+                {book.title}
             </Text>
         </TouchableOpacity>
     );

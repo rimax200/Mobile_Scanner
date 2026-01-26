@@ -6,7 +6,7 @@ import BookReaderScreen from './BookReaderScreen';
 
 export type RootStackParamList = {
     Home: undefined;
-    BookReader: { bookTitle: string };
+    BookReader: { bookId: string; bookTitle: string; pdfUri: string | 'sample' };
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();

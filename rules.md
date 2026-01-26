@@ -52,3 +52,4 @@ _(All AI-generated code in this project must follow these strictly.)_
 -   Output only what was requested (code, tests, minimal docs).
 -   Avoid verbose explanations.
 -   No unrelated files or theoretical digressions.
+

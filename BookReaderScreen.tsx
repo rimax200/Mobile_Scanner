@@ -6,7 +6,7 @@ import {
     StyleSheet,
     Dimensions,
     StatusBar,
-    Animated,
+    Animated as RNAnimated,
     FlatList,
     LayoutChangeEvent,
     Pressable,
@@ -19,6 +19,8 @@ import Svg, { Path } from 'react-native-svg';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import * as Haptics from 'expo-haptics';
 import { GestureHandlerRootView, TapGestureHandler, State } from 'react-native-gesture-handler';
+import Animated, { useSharedValue, useAnimatedStyle, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
+import { extractText } from 'expo-pdf-text-extract';
 
 // Mock book content - realistic academic text
 const MOCK_BOOK_CONTENT = `The ledger didn't care for excuses. It sat on the mahogany desk, a cold record of every winter frost and every summer glut. Elias traced the ink of the fifth year—1,156. The number looked heavy, etched deeper into the parchment than the meager 694 that had nearly broken them at the start.
@@ -56,12 +58,12 @@ const XIcon = ({ size = 14, color = '#89898D' }: { size?: number; color?: string
 
 type RootStackParamList = {
     Home: undefined;
-    BookReader: { bookTitle: string };
+    BookReader: { bookId: string; bookTitle: string; pdfUri: string | 'sample' };
 };
 
 type BookReaderScreenProps = {
     navigation: NativeStackNavigationProp<RootStackParamList, 'BookReader'>;
-    route: { params: { bookTitle: string } };
+    route: { params: { bookId: string; bookTitle: string; pdfUri: string | 'sample' } };
 };
 
 interface Page {
@@ -70,13 +72,15 @@ interface Page {
 }
 
 const BookReaderScreen: React.FC<BookReaderScreenProps> = ({ navigation, route }) => {
-    const { bookTitle } = route.params;
+    const { bookTitle, pdfUri } = route.params;
     const [fontsLoaded] = useFonts({ TiroDevanagariSanskrit_400Regular });
 
     const [pages, setPages] = useState<Page[]>([]);
     const [currentPage, setCurrentPage] = useState(0);
     const [navVisible, setNavVisible] = useState(true);
-    const navOpacity = useRef(new Animated.Value(1)).current;
+    const [isLoadingPdf, setIsLoadingPdf] = useState(false);
+    const [bookContent, setBookContent] = useState('');
+    const navOpacity = useRef(new RNAnimated.Value(1)).current;
     const hideTimerRef = useRef<NodeJS.Timeout | null>(null);
     const flatListRef = useRef<FlatList>(null);
 
@@ -92,11 +96,36 @@ const BookReaderScreen: React.FC<BookReaderScreenProps> = ({ navigation, route }
         return () => StatusBar.setHidden(false);
     }, []);
 
+    // Extract PDF text or use sample content
+    useEffect(() => {
+        const loadContent = async () => {
+            if (pdfUri === 'sample') {
+                // Virtual book - use mock content
+                setBookContent(MOCK_BOOK_CONTENT);
+                setIsLoadingPdf(false);
+            } else {
+                // Physical PDF - extract text
+                try {
+                    setIsLoadingPdf(true);
+                    const text = await extractText(pdfUri);
+                    setBookContent(text || 'No text content found in this PDF.');
+                    setIsLoadingPdf(false);
+                } catch (error) {
+                    console.error('Error extracting PDF text:', error);
+                    setBookContent('Failed to extract text from PDF.');
+                    setIsLoadingPdf(false);
+                }
+            }
+        };
+
+        loadContent();
+    }, [pdfUri]);
+
     // Dynamic pagination calculation
     useEffect(() => {
-        if (!fontsLoaded) return;
+        if (!fontsLoaded || isLoadingPdf || !bookContent) return;
 
-        const words = MOCK_BOOK_CONTENT.split(' ');
+        const words = bookContent.split(' ');
         const calculatedPages: Page[] = [];
         let currentPageContent = '';
         let currentPageNumber = 1;
@@ -133,7 +162,7 @@ const BookReaderScreen: React.FC<BookReaderScreenProps> = ({ navigation, route }
         }
 
         setPages(calculatedPages);
-    }, [fontsLoaded, CONTENT_WIDTH, CONTENT_HEIGHT]);
+    }, [fontsLoaded, bookContent, isLoadingPdf, CONTENT_WIDTH, CONTENT_HEIGHT]);
 
     // Auto-hide navigation logic
     const resetHideTimer = () => {
@@ -147,7 +176,7 @@ const BookReaderScreen: React.FC<BookReaderScreenProps> = ({ navigation, route }
 
     const showNavigation = () => {
         setNavVisible(true);
-        Animated.timing(navOpacity, {
+        RNAnimated.timing(navOpacity, {
             toValue: 1,
             duration: 200,
             useNativeDriver: true,
@@ -156,7 +185,7 @@ const BookReaderScreen: React.FC<BookReaderScreenProps> = ({ navigation, route }
     };
 
     const hideNavigation = () => {
-        Animated.timing(navOpacity, {
+        RNAnimated.timing(navOpacity, {
             toValue: 0,
             duration: 200,
             useNativeDriver: true,
@@ -201,12 +230,36 @@ const BookReaderScreen: React.FC<BookReaderScreenProps> = ({ navigation, route }
         }
     };
 
-    if (!fontsLoaded || pages.length === 0) {
+    // Shimmer Loading Component
+    const ShimmerLoading = () => {
+        const opacity = useSharedValue(0.3);
+
+        useEffect(() => {
+            opacity.value = withRepeat(
+                withSequence(
+                    withTiming(0.7, { duration: 800 }),
+                    withTiming(0.3, { duration: 800 })
+                ),
+                -1,  // Infinite repeat
+                false
+            );
+        }, []);
+
+        const animatedStyle = useAnimatedStyle(() => ({
+            opacity: opacity.value,
+        }));
+
         return (
             <View style={styles.loadingContainer}>
-                <Text style={styles.loadingText}>Loading...</Text>
+                <Animated.Text style={[styles.loadingText, animatedStyle]}>
+                    Loading...
+                </Animated.Text>
             </View>
         );
+    };
+
+    if (!fontsLoaded || isLoadingPdf || pages.length === 0) {
+        return <ShimmerLoading />;
     }
 
     const renderPage = ({ item }: { item: Page }) => (
@@ -281,7 +334,7 @@ const BookReaderScreen: React.FC<BookReaderScreenProps> = ({ navigation, route }
 
             {/* Back Button with Auto-Hide */}
             {navVisible && (
-                <Animated.View style={[styles.backButtonContainer, { opacity: navOpacity }]}>
+                <RNAnimated.View style={[styles.backButtonContainer, { opacity: navOpacity }]}>
                     <Shadow
                         distance={40}
                         startColor={'rgba(0, 0, 0, 0.08)'}
@@ -296,7 +349,7 @@ const BookReaderScreen: React.FC<BookReaderScreenProps> = ({ navigation, route }
                             <XIcon size={22} color="#89898D" />
                         </TouchableOpacity>
                     </Shadow>
-                </Animated.View>
+                </RNAnimated.View>
             )}
         </GestureHandlerRootView>
     );
@@ -315,7 +368,7 @@ const styles = StyleSheet.create({
     },
     loadingText: {
         fontSize: 17,
-        color: '#8A8A8E',
+        color: '#2A2A37',
         fontFamily: 'Georgia',
     },
     pageContainer: {
