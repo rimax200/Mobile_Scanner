@@ -18,11 +18,21 @@ import Svg, { Circle, Defs, LinearGradient as SvgLinearGradient, Stop, Path } fr
 import MaskedView from '@react-native-masked-view/masked-view';
 import { Shadow } from 'react-native-shadow-2';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import DocumentPicker from 'react-native-document-picker';
-import PdfThumbnail from 'react-native-pdf-thumbnail';
-import uuid from 'react-native-uuid';
-import * as FileSystem from 'expo-file-system/legacy';
 import { Book, SAMPLE_BOOK } from './types';
+import { ENABLE_NATIVE_FEATURES } from './config';
+
+// Conditional imports for native features
+let DocumentPicker: any;
+let PdfThumbnail: any;
+let FileSystem: any;
+let uuid: any;
+
+if (ENABLE_NATIVE_FEATURES) {
+    DocumentPicker = require('react-native-document-picker').default;
+    PdfThumbnail = require('react-native-pdf-thumbnail').default;
+    FileSystem = require('expo-file-system/legacy');
+    uuid = require('react-native-uuid');
+}
 
 // --- FADE CUSTOMIZATION ---
 const FADE_HEIGHT = 100;        // Total height of the fade container
@@ -144,6 +154,15 @@ const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
     };
 
     const handleAddBook = async () => {
+        if (!ENABLE_NATIVE_FEATURES) {
+            Alert.alert(
+                'Feature Unavailable',
+                'PDF import requires a development build. This feature is disabled in Expo Go.\n\nTo enable: Set ENABLE_NATIVE_FEATURES = true in config.ts and build with EAS.',
+                [{ text: 'OK' }]
+            );
+            return;
+        }
+
         try {
             setIsProcessing(true);
 
@@ -702,7 +721,7 @@ const styles = StyleSheet.create({
     // FAB Styles - EXACT positioning
     fabShadow: {
         position: 'absolute',
-        bottom: 110, // EXACT from spec
+        bottom: 90, // Reduced by 20px
         right: 20, // EXACT from spec
     },
     fab: {
@@ -717,7 +736,7 @@ const styles = StyleSheet.create({
     // Navigation Dock Styles - EXACT Figma: 254.29px width, 5px padding
     navDockShadow: {
         position: 'absolute',
-        bottom: 40,
+        bottom: 20,
         alignSelf: 'center',
     },
     navDock: {

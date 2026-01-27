@@ -19,8 +19,17 @@ import Svg, { Path } from 'react-native-svg';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import * as Haptics from 'expo-haptics';
 import { GestureHandlerRootView, TapGestureHandler, State } from 'react-native-gesture-handler';
-import Animated, { useSharedValue, useAnimatedStyle, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
-import { extractText } from 'expo-pdf-text-extract';
+import { ENABLE_NATIVE_FEATURES } from './config';
+
+// Conditional imports for native features
+let extractText: any;
+let Pdf: any;
+
+if (ENABLE_NATIVE_FEATURES) {
+    extractText = require('expo-pdf-text-extract').extractText;
+    Pdf = require('react-native-pdf').default;
+}
+
 
 // Mock book content - realistic academic text
 const MOCK_BOOK_CONTENT = `The ledger didn't care for excuses. It sat on the mahogany desk, a cold record of every winter frost and every summer glut. Elias traced the ink of the fifth year—1,156. The number looked heavy, etched deeper into the parchment than the meager 694 that had nearly broken them at the start.
@@ -103,8 +112,8 @@ const BookReaderScreen: React.FC<BookReaderScreenProps> = ({ navigation, route }
                 // Virtual book - use mock content
                 setBookContent(MOCK_BOOK_CONTENT);
                 setIsLoadingPdf(false);
-            } else {
-                // Physical PDF - extract text
+            } else if (ENABLE_NATIVE_FEATURES) {
+                // Physical PDF - extract text (only if native features enabled)
                 try {
                     setIsLoadingPdf(true);
                     const text = await extractText(pdfUri);
@@ -115,6 +124,10 @@ const BookReaderScreen: React.FC<BookReaderScreenProps> = ({ navigation, route }
                     setBookContent('Failed to extract text from PDF.');
                     setIsLoadingPdf(false);
                 }
+            } else {
+                // Native features disabled - show placeholder
+                setBookContent('PDF viewing requires a development build. Enable ENABLE_NATIVE_FEATURES in config.ts');
+                setIsLoadingPdf(false);
             }
         };
 
@@ -230,35 +243,41 @@ const BookReaderScreen: React.FC<BookReaderScreenProps> = ({ navigation, route }
         }
     };
 
-    // Shimmer Loading Component
+    // Shimmer Loading Component (Standard Animated version to avoid Worklets issue)
     const ShimmerLoading = () => {
-        const opacity = useSharedValue(0.3);
+        const shimmerAnim = useRef(new RNAnimated.Value(0.3)).current;
 
         useEffect(() => {
-            opacity.value = withRepeat(
-                withSequence(
-                    withTiming(0.7, { duration: 800 }),
-                    withTiming(0.3, { duration: 800 })
-                ),
-                -1,  // Infinite repeat
-                false
-            );
-        }, []);
+            const startAnimation = () => {
+                RNAnimated.loop(
+                    RNAnimated.sequence([
+                        RNAnimated.timing(shimmerAnim, {
+                            toValue: 0.7,
+                            duration: 800,
+                            useNativeDriver: true,
+                        }),
+                        RNAnimated.timing(shimmerAnim, {
+                            toValue: 0.3,
+                            duration: 800,
+                            useNativeDriver: true,
+                        }),
+                    ])
+                ).start();
+            };
 
-        const animatedStyle = useAnimatedStyle(() => ({
-            opacity: opacity.value,
-        }));
+            startAnimation();
+        }, [shimmerAnim]);
 
         return (
             <View style={styles.loadingContainer}>
-                <Animated.Text style={[styles.loadingText, animatedStyle]}>
+                <RNAnimated.Text style={[styles.loadingText, { opacity: shimmerAnim }]}>
                     Loading...
-                </Animated.Text>
+                </RNAnimated.Text>
             </View>
         );
     };
 
-    if (!fontsLoaded || isLoadingPdf || pages.length === 0) {
+    if (!fontsLoaded || (pdfUri === 'sample' && pages.length === 0) || isLoadingPdf) {
         return <ShimmerLoading />;
     }
 
@@ -308,29 +327,49 @@ const BookReaderScreen: React.FC<BookReaderScreenProps> = ({ navigation, route }
 
     return (
         <GestureHandlerRootView style={styles.container}>
-            <FlatList
-                ref={flatListRef}
-                data={pages}
-                renderItem={renderPage}
-                keyExtractor={(item) => item.pageNumber.toString()}
-                horizontal
-                pagingEnabled
-                showsHorizontalScrollIndicator={false}
-                scrollEnabled={true}
-                onMomentumScrollEnd={(event) => {
-                    const index = Math.round(event.nativeEvent.contentOffset.x / SCREEN_WIDTH);
-                    handlePageChange(index);
-                }}
-                getItemLayout={(data, index) => ({
-                    length: SCREEN_WIDTH,
-                    offset: SCREEN_WIDTH * index,
-                    index,
-                })}
-                initialScrollIndex={0}
-                removeClippedSubviews={true}
-                maxToRenderPerBatch={3}
-                windowSize={3}
-            />
+            {pdfUri === 'sample' ? (
+                <FlatList
+                    ref={flatListRef}
+                    data={pages}
+                    renderItem={renderPage}
+                    keyExtractor={(item) => item.pageNumber.toString()}
+                    horizontal
+                    pagingEnabled
+                    showsHorizontalScrollIndicator={false}
+                    scrollEnabled={true}
+                    onMomentumScrollEnd={(event) => {
+                        const index = Math.round(event.nativeEvent.contentOffset.x / SCREEN_WIDTH);
+                        handlePageChange(index);
+                    }}
+                    getItemLayout={(data, index) => ({
+                        length: SCREEN_WIDTH,
+                        offset: SCREEN_WIDTH * index,
+                        index,
+                    })}
+                    initialScrollIndex={0}
+                    removeClippedSubviews={true}
+                    maxToRenderPerBatch={3}
+                    windowSize={3}
+                />
+            ) : ENABLE_NATIVE_FEATURES ? (
+                <Pdf
+                    source={{ uri: pdfUri, cache: true }}
+                    style={styles.pdf}
+                    onPageChanged={(page: number) => {
+                        handlePageChange(page - 1);
+                    }}
+                    onPageSingleTap={handleScreenTap}
+                    enablePaging={true}
+                    horizontal={true}
+                    trustAllCerts={false}
+                />
+            ) : (
+                <View style={styles.loadingContainer}>
+                    <Text style={styles.loadingText}>
+                        PDF viewing requires a development build
+                    </Text>
+                </View>
+            )}
 
             {/* Back Button with Auto-Hide */}
             {navVisible && (
@@ -358,6 +397,12 @@ const BookReaderScreen: React.FC<BookReaderScreenProps> = ({ navigation, route }
 const styles = StyleSheet.create({
     container: {
         flex: 1,
+        backgroundColor: '#FFFFFF',
+    },
+    pdf: {
+        flex: 1,
+        width: Dimensions.get('window').width,
+        height: Dimensions.get('window').height,
         backgroundColor: '#FFFFFF',
     },
     loadingContainer: {
